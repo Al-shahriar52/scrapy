@@ -105,6 +105,50 @@ public class ImageService {
         }
     }
 
+    /** The product photo as a JPEG (at most 1024 px, transparent areas turned white) to send to Gemini as the reference. */
+    public byte[] referenceJpeg(BufferedImage photo) throws IOException {
+        int longest = Math.max(photo.getWidth(), photo.getHeight());
+        double f = longest > 1024 ? 1024.0 / longest : 1.0;
+        int w = Math.max(1, (int) Math.round(photo.getWidth() * f));
+        int h = Math.max(1, (int) Math.round(photo.getHeight() * f));
+        BufferedImage rgb = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = rgb.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+        g.drawImage(photo, 0, 0, w, h, null);
+        g.dispose();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        ImageIO.write(rgb, "jpg", out);
+        return out.toByteArray();
+    }
+
+    /** Saves the two pictures Gemini drew (PNG or JPEG bytes) as JPEG files. */
+    public Result saveGenerated(String slug, byte[] productPicture, byte[] benefitPicture) throws IOException {
+        Files.createDirectories(dir);
+        String safe = slug.replaceAll("[^a-zA-Z0-9\\-]", "-");
+        String productFile = safe + ".jpg";
+        String benefitFile = safe + "-benefits-bn.jpg";
+        writeJpeg(decode(productPicture), dir.resolve(productFile));
+        writeJpeg(decode(benefitPicture), dir.resolve(benefitFile));
+        return new Result(productFile, benefitFile);
+    }
+
+    private static BufferedImage decode(byte[] data) throws IOException {
+        BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(data));
+        if (img == null) {
+            throw new IOException("Gemini sent a picture in a format that cannot be read");
+        }
+        BufferedImage rgb = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = rgb.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+        g.drawImage(img, 0, 0, null);
+        g.dispose();
+        return rgb;
+    }
+
     public Result render(String slug, String productName, List<String> benefitsBn, BufferedImage photo) throws IOException {
         Files.createDirectories(dir);
         String safe = slug.replaceAll("[^a-zA-Z0-9\\-]", "-");

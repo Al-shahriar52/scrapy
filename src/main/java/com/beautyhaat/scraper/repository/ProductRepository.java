@@ -24,6 +24,14 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("select p.id from Product p where p.seoStatus is null or p.seoStatus <> 'APPROVED' order by p.id")
     List<Long> idsNotApproved(Pageable pageable);
 
+    /** Approved products that have not been sent to the main store yet. */
+    @Query("select p.id from Product p where p.mainProductId is null and p.seoStatus = 'APPROVED' order by p.id")
+    List<Long> idsApprovedNotSent(Pageable pageable);
+
+    /** Every product that has not been sent to the main store yet (approved or not). */
+    @Query("select p.id from Product p where p.mainProductId is null order by p.id")
+    List<Long> idsNotSent(Pageable pageable);
+
     /** Matches the product name, SKU, brand name or category name. */
     @Query("""
             select p from Product p

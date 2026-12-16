@@ -19,11 +19,13 @@ public class SeoContentService {
     private final ProductRepository repository;
     private final GeminiClient gemini;
     private final ImageService images;
+    private final GeminiProperties props;
 
-    public SeoContentService(ProductRepository repository, GeminiClient gemini, ImageService images) {
+    public SeoContentService(ProductRepository repository, GeminiClient gemini, ImageService images, GeminiProperties props) {
         this.repository = repository;
         this.gemini = gemini;
         this.images = images;
+        this.props = props;
     }
 
     public Product load(Long id) {
@@ -54,11 +56,41 @@ public class SeoContentService {
         }
         BufferedImage photo = images.download(p.getImageUrl());
         List<String> lines = benefitLines(p.getBenefitsBn());
-        ImageService.Result r = images.render(p.getSeoSlug(), p.getSeoName() != null ? p.getSeoName() : p.getName(), lines, photo);
+        ImageService.Result r;
+        if ("gemini".equalsIgnoreCase(props.getImageMode())) {
+            try {
+                r = drawWithGemini(p, photo, lines);
+            } catch (GeminiException e) {
+                if (!props.isImageFallback()) {
+                    throw new IOException(e.getMessage(), e);
+                }
+                r = drawInCode(p, photo, lines);
+            }
+        } else {
+            r = drawInCode(p, photo, lines);
+        }
         p.setProductImageFile(r.productFile());
         p.setBenefitImageFile(r.benefitFile());
         p.setImagesGeneratedAt(LocalDateTime.now());
         return repository.save(p);
+    }
+
+    /** Gemini invents both pictures itself from the product photo, name and Bangla lines. */
+    private ImageService.Result drawWithGemini(Product p, BufferedImage photo, List<String> lines)
+            throws IOException, GeminiException, InterruptedException {
+        String name = p.getSeoName() != null ? p.getSeoName() : p.getName();
+        String brand = p.getBrand() == null ? null : p.getBrand().getName();
+        String category = p.getCategory() == null ? null : p.getCategory().getName();
+        byte[] ref = images.referenceJpeg(photo);
+        byte[] productPicture = gemini.generateImage(ImagePrompts.product(name, brand, category), ref);
+        Thread.sleep(2000);
+        byte[] benefitPicture = gemini.generateImage(ImagePrompts.benefits(name, brand, category, lines), ref);
+        return images.saveGenerated(p.getSeoSlug(), productPicture, benefitPicture);
+    }
+
+    /** The simple pictures drawn in code (free). */
+    private ImageService.Result drawInCode(Product p, BufferedImage photo, List<String> lines) throws IOException {
+        return images.render(p.getSeoSlug(), p.getSeoName() != null ? p.getSeoName() : p.getName(), lines, photo);
     }
 
     /** Slug from the SEO name; a number is added if another product already uses it. */

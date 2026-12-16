@@ -133,6 +133,11 @@ public class Product {
 
     private Integer sourcePage;
 
+    /** Id of this product in the main store (Ecom_backend) once it has been sent; -1 = sent, id unknown. */
+    private Long mainProductId;
+
+    private LocalDateTime mainPushedAt;
+
     private LocalDateTime scrapedAt;
 
     private LocalDateTime updatedAt;
@@ -236,6 +241,10 @@ public class Product {
     public LocalDateTime getImagesGeneratedAt() { return imagesGeneratedAt; }
     public void setImagesGeneratedAt(LocalDateTime imagesGeneratedAt) { this.imagesGeneratedAt = imagesGeneratedAt; }
 
+    public Long getMainProductId() { return mainProductId; }
+    public void setMainProductId(Long mainProductId) { this.mainProductId = mainProductId; }
+    public LocalDateTime getMainPushedAt() { return mainPushedAt; }
+    public void setMainPushedAt(LocalDateTime mainPushedAt) { this.mainPushedAt = mainPushedAt; }
     public Integer getSourcePage() { return sourcePage; }
     public void setSourcePage(Integer sourcePage) { this.sourcePage = sourcePage; }
 

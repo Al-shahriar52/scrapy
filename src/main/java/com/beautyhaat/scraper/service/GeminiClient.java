@@ -209,6 +209,66 @@ public class GeminiClient {
         return t.length() > max ? t.substring(0, max).trim() : t;
     }
 
+    // ---------------------------------------------------------------- pictures
+
+    public String imageModel() {
+        return props.getImageModel();
+    }
+
+    /**
+     * Asks the Gemini image model to draw a picture. The product photo goes along as the reference, and the model
+     * is free to choose its own scene and style (that freedom is written in the prompt, see ImagePrompts).
+     *
+     * @return the picture bytes (PNG or JPEG)
+     */
+    public byte[] generateImage(String prompt, byte[] referenceJpeg) throws GeminiException, InterruptedException {
+        ObjectNode root = JSON.createObjectNode();
+        ArrayNode parts = root.putArray("contents").addObject().put("role", "user").putArray("parts");
+        parts.addObject().put("text", prompt);
+        ObjectNode inline = parts.addObject().putObject("inlineData");
+        inline.put("mimeType", "image/jpeg");
+        inline.put("data", java.util.Base64.getEncoder().encodeToString(referenceJpeg));
+        ObjectNode cfg = root.putObject("generationConfig");
+        cfg.putArray("responseModalities").add("TEXT").add("IMAGE");
+        cfg.putObject("imageConfig").put("aspectRatio", "1:1");
+        try {
+            return parseImage(post(urlFor(props.getImageModel()), root.toString(), 2, props.getImageTimeoutMs()));
+        } catch (GeminiException e) {
+            if (e.kind() == GeminiException.Kind.DAILY_QUOTA || e.kind() == GeminiException.Kind.RATE_LIMIT) {
+                throw new GeminiException(GeminiException.Kind.OTHER, "The Gemini image model (" + props.getImageModel()
+                        + ") refused the request. Image generation has no free tier: turn on billing for your API key in Google AI Studio, "
+                        + "or set gemini.image-mode=composite to draw pictures in code. " + e.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    static byte[] parseImage(String responseJson) throws GeminiException {
+        try {
+            JsonNode root = JSON.readTree(responseJson);
+            String block = root.path("promptFeedback").path("blockReason").asText("");
+            if (!block.isBlank()) {
+                throw new GeminiException(GeminiException.Kind.OTHER, "Gemini blocked this picture request (" + block + ")");
+            }
+            JsonNode cand = root.path("candidates").path(0);
+            StringBuilder said = new StringBuilder();
+            for (JsonNode part : cand.path("content").path("parts")) {
+                JsonNode data = part.path("inlineData").path("data");
+                if (data.isMissingNode()) data = part.path("inline_data").path("data");
+                if (!data.isMissingNode() && !data.asText("").isBlank()) {
+                    return java.util.Base64.getDecoder().decode(data.asText());
+                }
+                said.append(part.path("text").asText(""));
+            }
+            String finish = cand.path("finishReason").asText("");
+            String why = said.toString().replaceAll("\\s+", " ").trim();
+            throw new GeminiException(GeminiException.Kind.OTHER, "Gemini returned no picture"
+                    + (finish.isBlank() ? "" : " (" + finish + ")") + (why.isEmpty() ? "" : ": " + (why.length() > 200 ? why.substring(0, 200) + "…" : why)));
+        } catch (IOException | IllegalArgumentException e) {
+            throw new GeminiException(GeminiException.Kind.OTHER, "Gemini's picture answer could not be read: " + e.getMessage());
+        }
+    }
+
     // ---------------------------------------------------------------- list models
 
     /** Model names that can be used in gemini.model (helps when the default name has been retired). */
@@ -234,10 +294,14 @@ public class GeminiClient {
     // ---------------------------------------------------------------- http
 
     private String post(String url, String body, int maxServerRetries) throws GeminiException, InterruptedException {
+        return post(url, body, maxServerRetries, props.getTimeoutMs());
+    }
+
+    private String post(String url, String body, int maxServerRetries, int timeoutMs) throws GeminiException, InterruptedException {
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", props.getApiKey())
-                .timeout(Duration.ofMillis(props.getTimeoutMs()))
+                .timeout(Duration.ofMillis(timeoutMs))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return send(req, maxServerRetries);
     }

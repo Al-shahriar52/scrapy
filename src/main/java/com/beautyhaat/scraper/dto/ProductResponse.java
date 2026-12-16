@@ -43,7 +43,10 @@ public record ProductResponse(
         String seoStatus,
         LocalDateTime seoGeneratedAt,
         String productImageUrl,
-        String benefitImageUrl
+        String benefitImageUrl,
+        // ---- main store
+        Long mainProductId,
+        LocalDateTime mainPushedAt
 ) {
     public static ProductResponse from(Product p) {
         String version = p.getImagesGeneratedAt() == null ? "" : "?v=" + p.getImagesGeneratedAt().toEpochSecond(ZoneOffset.UTC);
@@ -62,6 +65,7 @@ public record ProductResponse(
                         : Arrays.stream(p.getBenefitsBn().split("\\R")).map(String::trim).filter(s -> !s.isEmpty()).toList(),
                 p.getImageAlt(), p.getSeoStatus(), p.getSeoGeneratedAt(),
                 p.getProductImageFile() == null ? null : "/media/" + p.getProductImageFile() + version,
-                p.getBenefitImageFile() == null ? null : "/media/" + p.getBenefitImageFile() + version);
+                p.getBenefitImageFile() == null ? null : "/media/" + p.getBenefitImageFile() + version,
+                p.getMainProductId(), p.getMainPushedAt());
     }
 }

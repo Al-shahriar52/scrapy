@@ -63,7 +63,7 @@
   #seoDialog figure img { width: 100%; max-width: 330px; aspect-ratio: 1 / 1; object-fit: contain; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
   #seoDialog textarea, #seoDialog input { width: 100%; }
   #seoError { color: var(--danger); font-size: 13px; min-height: 18px; }
-  #aiKeyWarn { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fff2cc; color: #6b4b00; font-size: 13px; }
+  #aiKeyWarn, #stWarn { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fff2cc; color: #6b4b00; font-size: 13px; }
   .dialog-actions { flex-wrap: wrap; }
   td.actions { white-space: nowrap; text-align: right; }
   td.actions button { padding: 5px 11px; font-size: 13px; margin-left: 4px; }
@@ -127,6 +127,24 @@
     </div>
     <div id="aiKeyWarn" hidden>Gemini API key is not set. Create a free key at aistudio.google.com/apikey, set it as the
       <code>GEMINI_API_KEY</code> environment variable and restart the app.</div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <strong style="align-self:flex-end">Main store (BeautyHaat)</strong>
+      <label class="small">Products this run
+        <input id="stLimit" type="number" min="1" max="50" value="10" style="width:100px">
+      </label>
+      <button id="stStart" class="primary" style="align-self:flex-end">Send to main store</button>
+      <span id="stStatus" class="grow" style="align-self:flex-end;font-size:13px;color:var(--muted)">...</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="small check"><input id="stApproved" type="checkbox" checked>
+        Only products whose SEO text I approved</label>
+    </div>
+    <div id="stWarn" hidden>Main store login is not set. Set <code>STORE_EMAIL</code> and <code>STORE_PASSWORD</code>
+      (an admin account) and, if needed, <code>STORE_BASE_URL</code>, then restart the app.</div>
+    <div id="stErrors" style="font-size:13px;color:#b91c1c;margin-top:8px;white-space:pre-line"></div>
   </section>
 
   <section class="card">
@@ -356,7 +374,14 @@
       delBtn.onclick = () => removeProduct(p);
       const seoBtn = el('button', { textContent: 'SEO' });
       seoBtn.onclick = () => openSeo(p);
-      actions.append(seoBtn, editBtn, delBtn);
+      const storeBtn = el('button', { textContent: p.mainProductId ? 'In store' : 'To store' });
+      if (p.mainProductId) {
+        storeBtn.disabled = true;
+        storeBtn.title = 'Already sent to the main store' + (p.mainProductId > 0 ? ' (product #' + p.mainProductId + ')' : '');
+      } else {
+        storeBtn.onclick = () => sendOne(p, storeBtn);
+      }
+      actions.append(storeBtn, seoBtn, editBtn, delBtn);
       tr.append(actions);
 
       tbody.append(tr);
@@ -596,10 +621,52 @@
     toast('New content written');
   });
 
+  // ---------- main store ----------
+  async function sendOne(p, btn) {
+    if (!confirm('Send "' + (p.seoName || p.name) + '" to the main store?')) return;
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Sending...';
+    try {
+      await api('/api/store/products/' + p.id + '/push', { method: 'POST' });
+      toast('Sent to the main store');
+      loadProducts();
+    } catch (e) {
+      alert(e.message);
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+  async function loadStore() {
+    try {
+      const s = await api('/api/store/status');
+      $('stWarn').hidden = s.configured;
+      $('stStatus').textContent = s.configured ? 'Sends to ' + s.baseUrl + ' (products arrive as drafts unless you changed store.publish)' : '';
+      $('stStart').disabled = !s.configured;
+    } catch (e) { /* the page still works without it */ }
+  }
+  $('stStart').onclick = async () => {
+    const btn = $('stStart');
+    btn.disabled = true; $('stErrors').textContent = '';
+    $('stStatus').textContent = 'Sending... this can take a while, keep this page open';
+    try {
+      const r = await api('/api/store/push?limit=' + encodeURIComponent($('stLimit').value || 10) + '&onlyApproved=' + $('stApproved').checked, { method: 'POST' });
+      $('stStatus').textContent = r.tried === 0
+        ? 'Nothing to send (no ' + ($('stApproved').checked ? 'approved ' : '') + 'products waiting)'
+        : 'Sent ' + r.sent + ' of ' + r.tried + (r.failed.length ? ' · ' + r.failed.length + ' failed' : '');
+      if (r.failed.length) {
+        $('stErrors').textContent = r.failed.map(f => '#' + f.id + ' ' + f.name + ': ' + f.message).join('\n');
+      }
+      loadProducts();
+    } catch (e) {
+      $('stStatus').textContent = '';
+      $('stErrors').textContent = e.message;
+    } finally { btn.disabled = false; }
+  };
+
   // ---------- init ----------
   loadProducts();
   pollStatus();
   pollAi();
+  loadStore();
 </script>
 </body>
 </html>

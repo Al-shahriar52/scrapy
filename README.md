@@ -47,6 +47,29 @@ Free-tier notes
 * Please have a Bangla speaker read the first batch, and check claims on cosmetics before publishing.
 * Only the product photo's URL is downloaded for the pictures. PNG/JPEG/GIF work; WebP/AVIF photos are reported as failed.
 
+## Send products to your main store (Ecom_backend)
+
+The scraper can push a product into your main BeautyHaat store. It logs in as an admin and calls the same API as your admin
+panel's "Add product" form (`POST /api/v1/product/add`), so **nothing in the main project has to change**.
+
+1. Start Ecom_backend, then set these before starting the scraper (use an admin account of the main store):
+   `STORE_EMAIL`, `STORE_PASSWORD`, and `STORE_BASE_URL` if it is not `http://localhost:8080`.
+2. In the page use **Send to main store** (batch, approved products only by default) or the **To store** button on a row.
+
+What is sent: SEO name (or the scraped name), SEO description (or the scraped one), SKU, prices (regular price = original price,
+sale price = discounted price), rating, quantity (`store.default-quantity`, default 50), and the pictures: the two AI pictures
+if they exist, otherwise the original photo (`store.include-original-photo=true` adds the original photo too).
+Products arrive as **DRAFT** (`store.publish=false`), so you can check them in your admin panel and publish there.
+
+* Brand, category and sub-category are matched by name (ignoring case). Missing ones are created in the main store
+  (`store.create-missing=true`).
+* The main store keeps **one tag** per product: the first scraped tag that exists there, else `store.default-tag-id`,
+  else the first tag it has.
+* The main store makes the product URL slug from the name, so the SEO name decides the slug. Its product has no meta-description
+  field, so that text stays in the scraper.
+* A product that was sent gets "In store" and cannot be sent twice. If the SKU already exists in the main store, that product is
+  skipped with the store's message and the others continue. A wrong login or an unreachable store stops the batch.
+
 ## Database
 * Default: file-based H2 in ./data (no setup). Console: http://localhost:8081/h2-console , JDBC URL `jdbc:h2:file:./data/shajgoj`, user `sa`, empty password.
 * MySQL: edit `src/main/resources/application-mysql.properties`, then
@@ -75,3 +98,16 @@ Keep the delay polite and check the site's terms/robots.txt before scraping at s
 ## If nothing is scraped
 The parser reads product links (`/product/<slug>`) and the price text in each card. If the site changes
 its layout, adjust `ProductParser.java`. Run `mvn test` to check the parser against the sample HTML in `ProductParserTest`.
+
+
+## Pictures made by Gemini (own style every time)
+
+By default (`gemini.image-mode=gemini`) the Gemini image model designs both pictures itself. It gets the product photo, name,
+brand, category and the Bangla benefit lines, and decides the scene, style, colours and layout on its own, so every product looks
+different and not like Shajgoj. The prompts are in `ImagePrompts.java`; edit them to steer the look.
+
+* Image models have **no free tier** (about US$0.04 per picture for `gemini-2.5-flash-image`). Turn on billing for your API key
+  in Google AI Studio, otherwise you get "image generation has no free tier".
+* AI pictures can misspell Bangla or label text: check each one in the SEO review box before approving.
+* `gemini.image-mode=code` uses the old simple pictures drawn in code (free). `gemini.image-fallback=true` uses them
+  automatically whenever Gemini cannot draw.

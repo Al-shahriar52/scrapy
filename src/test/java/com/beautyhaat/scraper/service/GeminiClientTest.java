@@ -164,4 +164,44 @@ class GeminiClientTest {
                 + "{\"name\":\"models/embed-b\",\"supportedGenerationMethods\":[\"embedContent\"]}]}";
         assertEquals(List.of("gemini-a"), client("k").listModels());
     }
+
+    @Test
+    void generatesAPictureFromTheReferencePhoto() throws Exception {
+        byte[] fake = {1, 2, 3, 4};
+        var root = JSON.createObjectNode();
+        var parts = root.putArray("candidates").addObject().putObject("content").putArray("parts");
+        parts.addObject().put("text", "Here is your picture");
+        parts.addObject().putObject("inlineData").put("mimeType", "image/png")
+                .put("data", java.util.Base64.getEncoder().encodeToString(fake));
+        status = 200;
+        reply = root.toString();
+
+        GeminiClient c = client("k");
+        byte[] got = c.generateImage("Make something new", new byte[]{9, 9});
+        assertEquals(List.of((byte) 1, (byte) 2, (byte) 3, (byte) 4), List.of(got[0], got[1], got[2], got[3]));
+
+        JsonNode sent = JSON.readTree(lastBody.get());
+        assertEquals("Make something new", sent.path("contents").path(0).path("parts").path(0).path("text").asText());
+        assertEquals("image/jpeg", sent.path("contents").path(0).path("parts").path(1).path("inlineData").path("mimeType").asText());
+        assertEquals("IMAGE", sent.path("generationConfig").path("responseModalities").path(1).asText());
+        assertEquals("1:1", sent.path("generationConfig").path("imageConfig").path("aspectRatio").asText());
+    }
+
+    @Test
+    void explainsWhenImageGenerationNeedsBilling() {
+        status = 429;
+        reply = "{\"error\":{\"code\":429,\"message\":\"Quota exceeded, limit: 0\",\"details\":[{\"violations\":[{\"quotaId\":\"GenerateRequestsPerDayPerProjectPerModel-FreeTier\"}]}]}}";
+        GeminiException e = assertThrows(GeminiException.class, () -> client("k").generateImage("x", new byte[]{1}));
+        assertFalse(e.isFatal());
+        assertTrue(e.getMessage().contains("no free tier"));
+    }
+
+    @Test
+    void textOnlyAnswerIsReportedAsNoPicture() {
+        status = 200;
+        reply = "{\"candidates\":[{\"finishReason\":\"IMAGE_SAFETY\",\"content\":{\"parts\":[{\"text\":\"I cannot draw that\"}]}}]}";
+        GeminiException e = assertThrows(GeminiException.class, () -> client("k").generateImage("x", new byte[]{1}));
+        assertTrue(e.getMessage().contains("no picture"));
+        assertTrue(e.getMessage().contains("IMAGE_SAFETY"));
+    }
 }
