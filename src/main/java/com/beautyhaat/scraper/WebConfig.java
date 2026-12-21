@@ -23,9 +23,14 @@ public class WebConfig implements WebMvcConfigurer {
     /** Lets the page be opened from another local port (e.g. IntelliJ's preview server) and still call the API. */
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/**")
-                .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS");
+        registry.addMapping("/**")
+                .allowedOrigins(
+                        "http://localhost:8081",
+                        "https://store.beautyhaat.com"
+                )
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                .allowedHeaders("*")
+                .allowCredentials(true);
     }
 
     /** Generated pictures are served at /media/{file}. */
