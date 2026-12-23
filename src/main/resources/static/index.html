@@ -158,10 +158,21 @@
       </select>
     </div>
 
+    <div id="bulkBar" class="row" hidden style="margin-bottom:10px;padding:8px 10px;background:#eef2ff;border-radius:8px;align-items:center">
+      <strong id="bulkCount">0 selected</strong>
+      <button id="bulkSend" class="primary">Send selected to store</button>
+      <button id="bulkUpdate">Update SEO in store</button>
+      <label class="small check"><input id="bulkPics" type="checkbox"> also replace pictures</label>
+      <button id="bulkClear">Clear</button>
+      <span id="bulkStatus" class="grow" style="font-size:13px;color:var(--muted)"></span>
+    </div>
+    <div id="bulkErrors" style="font-size:13px;color:#b91c1c;margin-bottom:8px;white-space:pre-line"></div>
+
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
+            <th style="width:32px"><input id="selAll" type="checkbox" title="Select all on this page"></th>
             <th>Image</th>
             <th class="sortable" data-sort="name">Name / SKU / Tags</th>
             <th>Brand</th>
@@ -293,6 +304,13 @@
   }
 
   // ---------- list ----------
+  const selected = new Set();
+  function refreshBulk() {
+    $('bulkBar').hidden = selected.size === 0;
+    $('bulkCount').textContent = selected.size + ' selected';
+    const boxes = [...document.querySelectorAll('.rowSel')];
+    $('selAll').checked = boxes.length > 0 && boxes.every(b => b.checked);
+  }
   async function loadProducts() {
     const params = new URLSearchParams({ q: state.q, page: state.page, size: state.size, sortBy: state.sortBy, dir: state.dir });
     const data = await api('/api/products?' + params);
@@ -302,6 +320,14 @@
 
     data.content.forEach(p => {
       const tr = el('tr');
+
+      const selTd = el('td');
+      const cb = el('input', { type: 'checkbox', checked: selected.has(p.id) });
+      cb.className = 'rowSel';
+      cb.dataset.id = p.id;
+      cb.onchange = () => { cb.checked ? selected.add(p.id) : selected.delete(p.id); refreshBulk(); };
+      selTd.append(cb);
+      tr.append(selTd);
 
       const imgTd = el('td', { className: 'img' });
       const imgUrl = safeUrl(p.imageUrl);
@@ -386,6 +412,7 @@
 
       tbody.append(tr);
     });
+    refreshBulk();
 
     $('empty').hidden = data.totalElements !== 0;
     $('total').textContent = data.totalElements.toLocaleString() + ' product' + (data.totalElements === 1 ? '' : 's');
@@ -661,6 +688,49 @@
       $('stErrors').textContent = e.message;
     } finally { btn.disabled = false; }
   };
+
+  // ---------- bulk selection ----------
+  $('selAll').onchange = e => {
+    document.querySelectorAll('.rowSel').forEach(b => {
+      b.checked = e.target.checked;
+      e.target.checked ? selected.add(Number(b.dataset.id)) : selected.delete(Number(b.dataset.id));
+    });
+    refreshBulk();
+  };
+  $('bulkClear').onclick = () => {
+    selected.clear();
+    document.querySelectorAll('.rowSel').forEach(b => b.checked = false);
+    refreshBulk();
+  };
+  async function runBulk(mode) {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const what = mode === 'send' ? 'Send ' + ids.length + ' product(s) to the main store?'
+      : 'Update SEO name/description' + ($('bulkPics').checked ? ' and pictures' : '') + ' in the main store for ' + ids.length + ' product(s)?';
+    if (!confirm(what)) return;
+    ['bulkSend', 'bulkUpdate'].forEach(i => $(i).disabled = true);
+    $('bulkErrors').textContent = '';
+    $('bulkStatus').textContent = 'Working... this can take a while, keep this page open';
+    try {
+      const r = await api('/api/store/push-selected', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, mode, replacePictures: $('bulkPics').checked })
+      });
+      $('bulkStatus').textContent = (mode === 'send' ? 'Sent ' : 'Updated ') + r.sent + ' of ' + r.tried
+        + (r.skipped.length ? ' · ' + r.skipped.length + ' skipped' : '')
+        + (r.failed.length ? ' · ' + r.failed.length + ' failed' : '')
+        + (r.stopped ? ' · stopped early' : '');
+      const lines = r.failed.concat(r.skipped).map(f => '#' + f.id + ' ' + f.name + ': ' + f.message);
+      $('bulkErrors').textContent = lines.join('\n');
+      loadProducts();
+    } catch (e) {
+      $('bulkStatus').textContent = '';
+      $('bulkErrors').textContent = e.message;
+    } finally { ['bulkSend', 'bulkUpdate'].forEach(i => $(i).disabled = false); }
+  }
+  $('bulkSend').onclick = () => runBulk('send');
+  $('bulkUpdate').onclick = () => runBulk('update');
 
   // ---------- init ----------
   loadProducts();

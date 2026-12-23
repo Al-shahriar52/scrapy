@@ -100,6 +100,29 @@ public class StoreClient {
         return id.isNumber() ? id.asLong() : null;
     }
 
+    /** The product as the main store keeps it (ProductDto: ids, status, prices, quantity, sku, rating). */
+    public JsonNode getProduct(long id) throws StoreException {
+        return get("/api/v1/product/get/" + id);
+    }
+
+    /** The storefront detail of a product: its image urls and variations. Drafts need the staff permission. */
+    public JsonNode getDetail(long id) throws StoreException {
+        JsonNode data = get("/api/v1/product/detail/" + id).path("data");
+        if (data.isMissingNode() || data.isNull()) {
+            throw new StoreException(StoreException.Kind.ITEM, "The main store could not show product #" + id);
+        }
+        return data;
+    }
+
+    /** Same call as the admin panel's "Edit product" form. Without files the existing pictures are kept as listed in the dto. */
+    public void updateProduct(ObjectNode productDto, List<Upload> files) throws StoreException {
+        Multipart m = new Multipart().jsonField("productDto", productDto.toString());
+        for (Upload f : files) {
+            m.file("files", f.filename(), f.contentType(), f.bytes());
+        }
+        send("PUT", "/api/v1/product/update", m.contentType(), m.body());
+    }
+
     // ---------------------------------------------------------------- plumbing
 
     private JsonNode get(String path) throws StoreException {

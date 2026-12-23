@@ -70,6 +70,18 @@ Products arrive as **DRAFT** (`store.publish=false`), so you can check them in y
 * A product that was sent gets "In store" and cannot be sent twice. If the SKU already exists in the main store, that product is
   skipped with the store's message and the others continue. A wrong login or an unreachable store stops the batch.
 
+### Select products, send them, update their SEO
+
+Tick products in the list (the top box selects the whole page; the selection stays while you change pages). A bar appears:
+
+* **Send selected to store** sends the ticked products that are not in the store yet.
+* **Update SEO in store** changes the name and description of ticked products that are already in the store. It reads the
+  current price, stock, status and pictures from the store first and sends them back unchanged. Tick **also replace pictures**
+  to swap the store's pictures for the current AI pictures.
+* Size (from the scraped size, else the amount in the name, e.g. `100ml`) and colour (only when the name says `Shade ...`) are sent
+  as a variation. A product that already has variations in the store is not given another one.
+* Rating and review count are **not** sent: the main store sets them from real customer reviews only (they start at 0).
+
 ## Database
 * Default: file-based H2 in ./data (no setup). Console: http://localhost:8081/h2-console , JDBC URL `jdbc:h2:file:./data/shajgoj`, user `sa`, empty password.
 * MySQL: edit `src/main/resources/application-mysql.properties`, then

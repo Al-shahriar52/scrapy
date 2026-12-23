@@ -89,9 +89,85 @@ public class StorePushService {
         dto.put("quantity", props.getDefaultQuantity());
         dto.put("sku", firstNonBlank(p.getSku(), "SJ-" + p.getId()));
         if (p.getRating() != null) dto.put("rating", p.getRating());
+        addVariation(dto, p);
 
         Long mainId = store.addProduct(dto, uploads(p));
         p.setMainProductId(mainId != null ? mainId : -1L); // -1 = created, but the store did not tell us the id
+        p.setMainPushedAt(LocalDateTime.now());
+        return repository.save(p);
+    }
+
+    /** One size / colour variation for the main store, when the product has any. */
+    private static void addVariation(ObjectNode dto, Product p) {
+        String size = VariantText.size(p.getSize(), p.getName());
+        String color = VariantText.color(p.getName());
+        if (size == null && color == null) return;
+        ObjectNode v = dto.putArray("variations").addObject();
+        if (size != null) v.put("size", size);
+        if (color != null) v.put("color", color);
+    }
+
+    /**
+     * Updates a product that was already sent: its name and description (the SEO text), and optionally its pictures.
+     * Price, stock, status, brand, category and the rest are read from the main store first and sent back unchanged,
+     * because the store's update call overwrites everything.
+     *
+     * @param replacePictures true = delete the store's pictures and upload the current AI pictures; false = keep them
+     */
+    public Product update(Long id, Lookups lk, boolean replacePictures) throws StoreException {
+        Product p = repository.findById(id).orElseThrow(() -> new StoreException(StoreException.Kind.ITEM, "Product not found: " + id));
+        Long mainId = p.getMainProductId();
+        if (mainId == null) {
+            throw new StoreException(StoreException.Kind.ITEM, "Not sent to the main store yet. Send it first.");
+        }
+        if (mainId <= 0) {
+            throw new StoreException(StoreException.Kind.ITEM, "The main store did not tell us this product's id when it was sent, so it cannot be updated from here.");
+        }
+        JsonNode cur = store.getProduct(mainId);
+        JsonNode detail = store.getDetail(mainId);
+
+        ObjectNode dto = JSON.createObjectNode();
+        dto.put("productId", mainId);
+        dto.put("name", firstNonBlank(p.getSeoName(), p.getName()));
+        dto.put("description", firstNonBlank(p.getSeoDescription(), cur.path("description").asText(""), p.getDescription(), p.getName()));
+        for (String f : List.of("originalPrice", "discountedPrice", "quantity")) {
+            if (!cur.path(f).isNumber()) {
+                throw new StoreException(StoreException.Kind.ITEM, "The main store did not return \"" + f + "\" for product #" + mainId);
+            }
+            dto.set(f, cur.get(f));
+        }
+        dto.put("sku", firstNonBlank(cur.path("sku").asText(""), p.getSku(), "SJ-" + p.getId()));
+        if (cur.path("rating").isNumber()) dto.set("rating", cur.get("rating"));
+        if (cur.path("status").isTextual()) dto.set("status", cur.get("status")); // keeps a published product published
+
+        // ids: what the store has, and only when it does not say, look them up by name
+        if (!cur.path("brandId").isNumber() || !cur.path("categoryId").isNumber() || !cur.path("subCategoryId").isNumber()) {
+            load(lk);
+        }
+        long categoryId = cur.path("categoryId").isNumber() ? cur.path("categoryId").asLong() : categoryId(lk, p.getCategory().getName());
+        dto.put("brandId", cur.path("brandId").isNumber() ? cur.path("brandId").asLong() : brandId(lk, p.getBrand().getName()));
+        dto.put("categoryId", categoryId);
+        dto.put("subCategoryId", cur.path("subCategoryId").isNumber() ? cur.path("subCategoryId").asLong() : subCategoryId(lk, categoryId, p.getSubCategory().getName()));
+        if (cur.path("tagId").isNumber()) {
+            dto.put("tagId", cur.path("tagId").asLong());
+        } else {
+            load(lk);
+            dto.put("tagId", tagId(lk, p.getTags().stream().map(Tag::getName).toList()));
+        }
+
+        // the store's update ADDS variations every time, so only add them when the product has none yet
+        if (!detail.path("variations").isArray() || detail.path("variations").isEmpty()) {
+            addVariation(dto, p);
+        }
+
+        List<StoreClient.Upload> files = List.of();
+        var keep = dto.putArray("retainedImageUrls");
+        if (replacePictures) {
+            files = uploads(p);
+        } else {
+            for (JsonNode u : detail.path("imageUrls")) keep.add(u.asText());
+        }
+        store.updateProduct(dto, files);
         p.setMainPushedAt(LocalDateTime.now());
         return repository.save(p);
     }
